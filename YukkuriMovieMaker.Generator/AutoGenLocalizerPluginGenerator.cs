@@ -61,6 +61,8 @@ namespace YukkuriMovieMaker.Generator
             //  <AdditionalFiles Include="**/*.csv" />
             //</ItemGroup>
             //を追加する必要がある
+            //resxの生成はYukkuriMovieMaker.Generator.targets（MSBuildタスク）が担う。
+            //ソースジェネレーターはCoreCompile内で動くため、ここでresxを書いてもGenerateResourceには間に合わない
             var csvProvider =
                 context.AdditionalTextsProvider
                 .Where(x => x.Path.EndsWith(".csv"))
@@ -143,39 +145,6 @@ namespace YukkuriMovieMaker.Generator
 
                     var records = allRecords.Distinct(new TranslateRecordKeyComparer()).ToList();
                     token.ThrowIfCancellationRequested();
-
-                    //resxファイルをソースフォルダに直接出力する
-                    //.csとは異なりAddSource等で追加できないため
-                    //内容が変わっていない場合は書き換えない（ファイルのタイムスタンプ更新を回避し、CoreCompile再実行を防ぐ）
-                    foreach (var langCode in TranslateRecord.LangCodes)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        var resxPath = langCode is "ja-jp" ?
-                            Path.ChangeExtension(csvFile, ".resx")
-                            : Path.ChangeExtension(csvFile, $".{langCode}.resx");
-
-                        using var memStream = new MemoryStream();
-                        using (var writer = new ResXResourceWriter(memStream))
-                        {
-                            writer.AddResource("CurrentCulture", langCode);
-                            foreach (var record in records)
-                            {
-                                var value = record.GetValue(langCode);
-                                if (string.IsNullOrEmpty(record.Key) || string.IsNullOrEmpty(value))
-                                    continue;
-                                writer.AddResource(record.Key!, value!);
-                            }
-                        }
-
-                        var newBytes = memStream.ToArray();
-                        if (File.Exists(resxPath))
-                        {
-                            var existing = File.ReadAllBytes(resxPath);
-                            if (BytesEqual(existing, newBytes))
-                                continue;
-                        }
-                        File.WriteAllBytes(resxPath, newBytes);
-                    }
 
                     var sourceBuilder = new StringBuilder();
                     sourceBuilder.AppendLine($@"using YukkuriMovieMaker.Plugin;
@@ -288,14 +257,6 @@ namespace {symbol.ContainingNamespace.ToDisplayString()}
                     context.ReportDiagnostic(Diagnostic.Create(DuplicateKeyDescriptor, Location.None, key));
                 }
             }
-        }
-
-        static bool BytesEqual(byte[] a, byte[] b)
-        {
-            if (a.Length != b.Length) return false;
-            for (int i = 0; i < a.Length; i++)
-                if (a[i] != b[i]) return false;
-            return true;
         }
     }
 }

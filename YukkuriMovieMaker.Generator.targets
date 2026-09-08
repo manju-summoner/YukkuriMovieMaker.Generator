@@ -1,0 +1,94 @@
+﻿<Project>
+
+	<!--
+	翻訳CSV（[AutoGenLocalizer]付きクラスと同名の .csv）から言語別 resx を生成する。
+	resx はソースジェネレーターの AddSource では追加できないためディスクに書き出す必要があるが、
+	CoreCompile 内（ソースジェネレーター）で書くと resx を .resources に変換する GenerateResource より後になり、
+	1回目のビルドには前回の resx が埋め込まれてしまう。
+	そのため GenerateResource より前（AssignTargetPaths の直前）に MSBuild タスクで生成する。
+
+	利用側の csproj では、ソースジェネレーターの ProjectReference と <AdditionalFiles Include="**/*.csv" /> に加えて
+	このファイルを Import する。
+	-->
+
+	<PropertyGroup>
+		<YMM4LocalizeBuildProject>$(MSBuildThisFileDirectory)YukkuriMovieMaker.Generator.Build\YukkuriMovieMaker.Generator.Build.csproj</YMM4LocalizeBuildProject>
+		<!--Build プロジェクトは Configuration / Platform に依らず bin\ 直下へ出力する（同プロジェクトの csproj を参照）-->
+		<YMM4LocalizeTaskAssembly>$(MSBuildThisFileDirectory)YukkuriMovieMaker.Generator.Build\bin\YukkuriMovieMaker.Generator.Build.dll</YMM4LocalizeTaskAssembly>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!--
+		タスク DLL をビルドさせるためだけの参照。利用側のアセンブリは参照しない。
+		Build プロジェクトを通常参照している（テスト等）プロジェクトは YMM4LocalizeReferenceBuildProject=false で重複を避ける。
+		出力先が bin\ 直下で固定なので、利用側の構成に関わらず Debug|AnyCPU の単一インスタンスに固定し、
+		構成違いの複数インスタンスが同じ出力へ同時に書くのを避ける（sln 側のマッピングも全構成 Debug|Any CPU にする）
+		-->
+		<ProjectReference Include="$(YMM4LocalizeBuildProject)" ReferenceOutputAssembly="false" SetConfiguration="Configuration=Debug" SetPlatform="Platform=AnyCPU" Condition="'$(YMM4LocalizeReferenceBuildProject)' != 'false'" />
+	</ItemGroup>
+
+	<!--
+	TaskHostFactory で別プロセスに読み込ませ、ビルド後にプロセスを終了させる。
+	インプロセスだと MSBuild ノードや Visual Studio がタスク DLL を掴み続け、Build プロジェクトを再ビルドできなくなる
+	-->
+	<UsingTask TaskName="YukkuriMovieMaker.Generator.Build.GenerateLocalizeResx" AssemblyFile="$(YMM4LocalizeTaskAssembly)" TaskFactory="TaskHostFactory" />
+
+	<Target Name="_YMM4CollectLocalizeCsv">
+		<PropertyGroup>
+			<_YMM4LocalizeResxStamp>$(IntermediateOutputPath)YMM4LocalizeResx.stamp</_YMM4LocalizeResxStamp>
+			<!--前回の実行で生成対象になった resx の一覧。タスクが書き出す（言語一覧をここへ二重管理しないため）-->
+			<_YMM4LocalizeResxList>$(IntermediateOutputPath)YMM4LocalizeResx.files</_YMM4LocalizeResxList>
+		</PropertyGroup>
+		<ItemGroup>
+			<!--同名の .cs が無い csv は対象外（データ用 csv など）-->
+			<_YMM4LocalizeCsv Include="@(AdditionalFiles)" Condition="'%(Extension)' == '.csv' And Exists('%(RootDir)%(Directory)%(Filename).cs')" />
+		</ItemGroup>
+		<!--
+		生成済み resx がどれか1つでも消されていたらスタンプを消して再生成させる。
+		resx 自体を Outputs にすると、内容が同じで書き換えなかった resx が csv より古いままになり毎回実行されてしまう
+		-->
+		<ReadLinesFromFile File="$(_YMM4LocalizeResxList)" Condition="Exists('$(_YMM4LocalizeResxList)')">
+			<Output TaskParameter="Lines" ItemName="_YMM4PreviousResx" />
+		</ReadLinesFromFile>
+		<Delete Files="$(_YMM4LocalizeResxStamp)" Condition="!Exists('%(_YMM4PreviousResx.Identity)')" />
+	</Target>
+
+	<!--
+	AssignTargetPaths が EmbeddedResource にメタデータを付け、以降 SplitResourcesByCulture → ResGen と続くため、その直前で生成する。
+	BeforeTargets="PrepareResources" では PrepareResources の DependsOn（ResGen 等）が先に走ってしまい間に合わない。
+
+	デザイン時ビルドでは実行しない。IntelliSense 用のプロパティはソースジェネレーターが生成するので resx は不要で、
+	ファイル書き込みが IDE のファイル監視を刺激するのを避ける。
+	Build を経ない別のプロジェクトインスタンス（参照元から GetCopyToOutputDirectoryItems 等で AssignTargetPaths だけが
+	呼ばれた場合。BuildOnlySettings が走らないので BuildingProject が未設定）でも不要なので、BuildingProject=true のときだけ実行する
+	-->
+	<Target Name="YMM4GenerateLocalizeResx"
+			BeforeTargets="AssignTargetPaths"
+			DependsOnTargets="ResolveProjectReferences;_YMM4CollectLocalizeCsv"
+			Condition="'$(DesignTimeBuild)' != 'true' And '$(BuildingProject)' == 'true'"
+			Inputs="@(_YMM4LocalizeCsv);@(_YMM4LocalizeCsv->'%(RootDir)%(Directory)%(Filename).cs');$(YMM4LocalizeTaskAssembly);$(MSBuildAllProjects)"
+			Outputs="$(_YMM4LocalizeResxStamp)">
+		<!--
+		Inputs の同名 .cs は、csv が変わらなくても .cs の変更で生成対象が変わりうるため。
+		タスク DLL は生成ロジックの変更を resx に反映させるため。
+		$(MSBuildAllProjects)（csproj・props・この targets 等）は、csproj の編集だけでコンパイル対象に加わった Texts.cs を拾うため
+		-->
+
+		<GenerateLocalizeResx CsvFiles="@(_YMM4LocalizeCsv)" SourceFiles="@(Compile)" ProjectDirectory="$(MSBuildProjectDirectory)">
+			<Output TaskParameter="GeneratedResxFiles" ItemName="_YMM4GeneratedResx" />
+		</GenerateLocalizeResx>
+
+		<!--
+		新規に生成した resx は評価時のグロブ（**/*.resx）に含まれていないため、ここで EmbeddedResource へ加える。
+		既存分は重複登録にならないよう一度 Remove してから Include する
+		-->
+		<ItemGroup>
+			<EmbeddedResource Remove="@(_YMM4GeneratedResx)" />
+			<EmbeddedResource Include="@(_YMM4GeneratedResx)" />
+		</ItemGroup>
+
+		<WriteLinesToFile File="$(_YMM4LocalizeResxList)" Lines="@(_YMM4GeneratedResx->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+		<Touch Files="$(_YMM4LocalizeResxStamp)" AlwaysCreate="true" />
+	</Target>
+
+</Project>

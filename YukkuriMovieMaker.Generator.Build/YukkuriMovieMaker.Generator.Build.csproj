@@ -1,0 +1,35 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>netstandard2.0</TargetFramework>
+		<LangVersion>latest</LangVersion>
+		<Nullable>enable</Nullable>
+
+		<!--
+		利用側の Configuration / Platform に依らず常に同じ場所へ出力する。
+		YukkuriMovieMaker.Generator.targets の UsingTask が AssemblyFile を固定パスで参照するため
+		-->
+		<OutputPath>bin\</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<!--MSBuild のタスクホストは依存ライブラリをタスク DLL と同じフォルダから読み込むため、CsvHelper 等を出力へコピーする-->
+		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+
+		<!--Pdb内にソースコードのフルパスを含めない-->
+		<RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</RepoRoot>
+		<PathMap>$(RepoRoot)=.</PathMap>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="CsvHelper" Version="33.1.0" />
+		<!--MSBuild 本体はタスクホスト側が提供するため出力へはコピーしない-->
+		<PackageReference Include="Microsoft.Build.Framework" Version="18.9.6" PrivateAssets="all" ExcludeAssets="runtime" />
+		<PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.9.6" PrivateAssets="all" ExcludeAssets="runtime" />
+	</ItemGroup>
+
+	<!--CSV の行定義はソースジェネレーターと共有する-->
+	<ItemGroup>
+		<Compile Include="..\YukkuriMovieMaker.Generator\TranslateRecord.cs" Link="Shared\TranslateRecord.cs" />
+		<Compile Include="..\YukkuriMovieMaker.Generator\TranslateRecordKeyComparer.cs" Link="Shared\TranslateRecordKeyComparer.cs" />
+	</ItemGroup>
+
+</Project>
