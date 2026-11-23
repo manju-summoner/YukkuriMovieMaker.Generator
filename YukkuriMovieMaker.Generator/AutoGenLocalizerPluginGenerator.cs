@@ -4,7 +4,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System;
 using System.IO;
 using System.Linq;
-using CsvHelper;
 using System.Text;
 
 //警告に従ってプロジェクトの設定を変更するとうまく動作しなくなる
@@ -129,15 +128,7 @@ namespace YukkuriMovieMaker.Generator
 
                     var (symbol, modifiers, attributeSymbol, csvFile, csvHash) = tuple;
 
-                    var csvConfig = new CsvHelper.Configuration.CsvConfiguration(System.Globalization.CultureInfo.InvariantCulture)
-                    {
-                        HasHeaderRecord = true,
-                        Delimiter = ",",
-                        IgnoreBlankLines = true,
-                        TrimOptions = CsvHelper.Configuration.TrimOptions.Trim,
-                        MissingFieldFound = null,
-                    };
-                    var allRecords = ReadRecords(csvFile, csvConfig);
+                    var allRecords = ReadRecords(csvFile);
                     token.ThrowIfCancellationRequested();
 
                     //キー重複を検出してエラー報告する（Distinctで黙って捨てる前に検査する）
@@ -199,11 +190,10 @@ namespace {symbol.ContainingNamespace.ToDisplayString()}
                 });
         }
 
-        static System.Collections.Generic.List<TranslateRecord> ReadRecords(string csvFile, CsvHelper.Configuration.CsvConfiguration csvConfig)
+        static System.Collections.Generic.List<TranslateRecord> ReadRecords(string csvFile)
         {
             using var streamReader = new StreamReader(csvFile);
-            using var csvReader = new CsvReader(streamReader, csvConfig);
-            return csvReader.GetRecords<TranslateRecord>().ToList();
+            return TranslateRecord.ReadRecords(streamReader);
         }
 
         //CSV内で同じKeyが2回以上現れる場合に、2回目以降の各出現に対してエラーを報告する。

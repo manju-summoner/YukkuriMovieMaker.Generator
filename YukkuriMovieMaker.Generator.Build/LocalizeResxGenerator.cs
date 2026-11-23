@@ -2,8 +2,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using CsvHelper;
-using CsvHelper.Configuration;
 
 namespace YukkuriMovieMaker.Generator.Build
 {
@@ -72,17 +70,8 @@ namespace YukkuriMovieMaker.Generator.Build
 
         static List<TranslateRecord> ReadRecords(string csvPath)
         {
-            var csvConfig = new CsvConfiguration(System.Globalization.CultureInfo.InvariantCulture)
-            {
-                HasHeaderRecord = true,
-                Delimiter = ",",
-                IgnoreBlankLines = true,
-                TrimOptions = TrimOptions.Trim,
-                MissingFieldFound = null,
-            };
             using var streamReader = new StreamReader(csvPath);
-            using var csvReader = new CsvReader(streamReader, csvConfig);
-            return csvReader.GetRecords<TranslateRecord>().ToList();
+            return TranslateRecord.ReadRecords(streamReader);
         }
 
         static byte[] BuildResx(List<TranslateRecord> records, string langCode)
